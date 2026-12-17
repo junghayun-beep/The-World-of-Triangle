@@ -540,13 +540,30 @@
 
     function saveRecord(stage, finalScore, isClear) {
       if (!db.currentUser) return;
-      db.records.push({
-        nick: db.currentUser,
-        stage,
-        score: finalScore,
-        clear: isClear,
-        date: new Date().toLocaleDateString()
-      });
+
+      const existing = db.records.find(r => r.nick === db.currentUser);
+      const nowDate = new Date().toLocaleDateString();
+
+      if (existing) {
+        // 기존 기록보다 높을 때만 최고 기록으로 갱신
+        if (finalScore > existing.score) {
+          existing.score = finalScore;
+          existing.stage = stage;
+          existing.clear = isClear;
+          existing.date = nowDate;
+        }
+      } else {
+        // 처음 기록하는 플레이어만 새로 추가
+        db.records.push({
+          nick: db.currentUser,
+          stage,
+          score: finalScore,
+          clear: isClear,
+          date: nowDate
+        });
+      }
+
+      // 점수 높은 순 정렬
       db.records.sort((a, b) => b.score - a.score);
       db.records = db.records.slice(0, 50);
       saveDB(db);
@@ -659,6 +676,16 @@
 
     function openLeaderboard() {
       hideAllOverlays();
+
+      // 기존 중복 기록 정리 (플레이어별 최고 점수 1건만 유지)
+      const bestMap = new Map();
+      for (const r of db.records) {
+        const prev = bestMap.get(r.nick);
+        if (!prev || r.score > prev.score) bestMap.set(r.nick, r);
+      }
+      db.records = Array.from(bestMap.values()).sort((a, b) => b.score - a.score);
+      saveDB(db);
+
       const box = document.getElementById('rankList');
       if (db.records.length === 0) {
         box.innerHTML = '<div style="text-align:center; padding:20px; color:#888;">아직 등록된 기록이 없습니다.</div>';
@@ -674,8 +701,7 @@
       }
       document.getElementById('leaderboardOverlay').classList.remove('hidden');
     }
-
-    function openAccount() {
+      function openAccount() {
       hideAllOverlays();
       setMsg('accMsg', '');
       renderAccountUI();
@@ -891,14 +917,40 @@
         const h = 42 + rand() * 22;
         platforms.push({ type: 'invTri', x: curX, y: curY, w, h });
 
-        if (rand() < 0.35 + stage * 0.06) {
-          const isRed = rand() < 0.6;
-          const ow = isRed ? 40 : 32, oh = isRed ? 110 : 44;
-          obstacles.push({
-            type: isRed ? 'red' : 'normal',
-            x: curX + w * 0.5 - ow * 0.5, y: curY - oh,
-            w: ow, h: oh, alive: true
-          });
+        if (rand() < 0.65 + stage * 0.05) {
+          const rType = rand();
+          if (rType < 0.40) {
+            // A형: 일반 삼각형 가시 (닿으면 데미지)
+            obstacles.push({
+              type: 'normal',
+              x: curX + w * 0.5 - 18,
+              y: curY - 46,
+              w: 36, h: 46,
+              alive: true
+            });
+          } else if (rType < 0.72) {
+            // B형: 빨간 벽 (Space 파장 공격으로 파괴 가능)
+            obstacles.push({
+              type: 'red',
+              x: curX + w * 0.5 - 20,
+              y: curY - 110,
+              w: 40, h: 110,
+              alive: true
+            });
+          } else {
+            // C형: 발판 위를 좌우로 왕복하는 이동 삼각형 장애물
+            obstacles.push({
+              type: 'moving',
+              x: curX + 12,
+              y: curY - 38,
+              w: 34, h: 38,
+              minX: curX + 6,
+              maxX: curX + w - 40,
+              dir: rand() < 0.5 ? 1 : -1,
+              speed: 75 + stage * 18,
+              alive: true
+            });
+          }
         }
         curX += w;
       }
@@ -1106,7 +1158,19 @@
         }
 
         for (const o of obstacles) {
-          if (o.type === 'red' && o.alive && rectOverlap(me.x + 3, me.y + 3, me.w - 6, me.h - 6, o.x, o.y, o.w, o.h)) damageMe();
+          if (!o.alive) continue;
+
+          // C형 장애물 좌우 왕복 이동
+          if (o.type === 'moving') {
+            o.x += o.dir * o.speed * dt;
+            if (o.x <= o.minX) { o.x = o.minX; o.dir = 1; }
+            if (o.x >= o.maxX) { o.x = o.maxX; o.dir = -1; }
+          }
+
+          // A형·B형·C형 모두 충돌 시 데미지
+          if (rectOverlap(me.x + 3, me.y + 3, me.w - 6, me.h - 6, o.x, o.y, o.w, o.h)) {
+            damageMe();
+          }
         }
 
         if (goalPortal && Math.hypot((me.x + me.w / 2) - goalPortal.cx, (me.y + me.h / 2) - goalPortal.cy) < goalPortal.r) {

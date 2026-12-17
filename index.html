@@ -917,18 +917,18 @@
         const h = 42 + rand() * 22;
         platforms.push({ type: 'invTri', x: curX, y: curY, w, h });
 
-        if (rand() < 0.65 + stage * 0.05) {
+        if (rand() < 0.72 + stage * 0.04) {
           const rType = rand();
-          if (rType < 0.40) {
-            // A형: 일반 삼각형 가시 (닿으면 데미지)
+          if (rType < 0.34) {
+            // A형: 경로를 막는 벽 (점프로 넘어야 함)
             obstacles.push({
               type: 'normal',
               x: curX + w * 0.5 - 18,
-              y: curY - 46,
-              w: 36, h: 46,
+              y: curY - 56,
+              w: 36, h: 56,
               alive: true
             });
-          } else if (rType < 0.72) {
+          } else if (rType < 0.67) {
             // B형: 빨간 벽 (Space 파장 공격으로 파괴 가능)
             obstacles.push({
               type: 'red',
@@ -938,25 +938,20 @@
               alive: true
             });
           } else {
-            // C형: 발판 위를 좌우로 왕복하는 이동 삼각형 장애물
+            // C형: 파장형 장애물 (일정 주기로 파장이 퍼지며 닿으면 데미지)
             obstacles.push({
-              type: 'moving',
-              x: curX + 12,
-              y: curY - 38,
-              w: 34, h: 38,
-              minX: curX + 6,
-              maxX: curX + w - 40,
-              dir: rand() < 0.5 ? 1 : -1,
-              speed: 75 + stage * 18,
+              type: 'wave',
+              x: curX + w * 0.5,
+              y: curY - 26,
+              baseR: 12,
+              r: 12,
+              maxR: 64 + stage * 6,
+              phase: rand() * Math.PI * 2,
+              speed: 2.4 + stage * 0.35,
               alive: true
             });
           }
         }
-        curX += w;
-      }
-      platforms.push({ type: 'goal', x: goalX, y: curY, w: 300, h: 40 });
-      goalPortal = { cx: goalX + 160, cy: curY - 68, r: 50, angle: 0 };
-    }
 
     const keys = { left: false, right: false };
     window.addEventListener('keydown', (e) => {

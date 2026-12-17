@@ -1196,6 +1196,8 @@
               damageMe();
             }
           }
+        }
+        
         if (goalPortal && Math.hypot((me.x + me.w / 2) - goalPortal.cx, (me.y + me.h / 2) - goalPortal.cy) < goalPortal.r) {
           sendNet({ type: 'clear', winner: myNick });
           showResult(true, myNick);

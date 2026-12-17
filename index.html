@@ -545,7 +545,6 @@
       const nowDate = new Date().toLocaleDateString();
 
       if (existing) {
-        // 기존 기록보다 높을 때만 최고 기록으로 갱신
         if (finalScore > existing.score) {
           existing.score = finalScore;
           existing.stage = stage;
@@ -553,7 +552,6 @@
           existing.date = nowDate;
         }
       } else {
-        // 처음 기록하는 플레이어만 새로 추가
         db.records.push({
           nick: db.currentUser,
           stage,
@@ -563,7 +561,6 @@
         });
       }
 
-      // 점수 높은 순 정렬
       db.records.sort((a, b) => b.score - a.score);
       db.records = db.records.slice(0, 50);
       saveDB(db);
@@ -677,7 +674,6 @@
     function openLeaderboard() {
       hideAllOverlays();
 
-      // 기존 중복 기록 정리 (플레이어별 최고 점수 1건만 유지)
       const bestMap = new Map();
       for (const r of db.records) {
         const prev = bestMap.get(r.nick);
@@ -701,7 +697,8 @@
       }
       document.getElementById('leaderboardOverlay').classList.remove('hidden');
     }
-      function openAccount() {
+
+    function openAccount() {
       hideAllOverlays();
       setMsg('accMsg', '');
       renderAccountUI();
@@ -889,7 +886,7 @@
     }
 
     // =========================================================
-    // 5. SEEDED MAP & PHYSICS
+    // 5. SEEDED MAP & PHYSICS (도달 가능 범위 내 무작위 발판 + 다양한 역삼각형)
     // =========================================================
     function mulberry32(a) {
       return function() {
@@ -909,26 +906,56 @@
       platforms.push({ type: 'base', x: -200, y: curY, w: 620, h: 36 });
       curX = 420;
 
+      // 플레이어 물리 기준 도달 가능 최대 거리/높이 (speed=300, gravity=1450, jump=-595, 더블점프 가능)
+      // 단일 점프 체공 약 0.82초(수평 약 246px, 최대 높이 약 122px)
+      // 더블 점프 안전권: 수평 gap <= 250px, 상승 stepUp <= 150px
       while (curX < goalX) {
-        const gap = 90 + rand() * (65 + stage * 10);
-        const stepUp = rand() < 0.72 ? (32 + rand() * 48) : (-18 + rand() * 20);
-        curX += gap; curY -= stepUp;
-        const w = Math.max(95, 145 - stage * 8 + rand() * 55);
-        const h = 42 + rand() * 22;
-        platforms.push({ type: 'invTri', x: curX, y: curY, w, h });
+        const minGap = 65;
+        const maxGap = Math.min(235, 165 + stage * 14);
+        const gap = minGap + rand() * (maxGap - minGap);
+
+        // 위/아래 무작위 배치 (단, 도달 가능한 높이 및 화면 적정 범위 내 유지)
+        let stepY = (rand() - 0.55) * 190; // 음수면 위로, 양수면 아래로
+        if (gap > 180) {
+          stepY = Math.max(stepY, -95); // 간격이 넓으면 너무 높지 않게 보정
+        }
+        curX += gap;
+        curY = Math.max(150, Math.min(580, curY + stepY));
+
+        // 다양한 크기(폭, 높이)와 형태(예각·직각·둔각)의 역삼각형 발판
+        const w = 95 + rand() * (145 - stage * 6);
+        const h = 42 + rand() * 88;
+        const shapeType = rand();
+        let apexOffset;
+        if (shapeType < 0.34) {
+          // 예각 역삼각형 (가운데 부근에 뾰족하게)
+          apexOffset = w * (0.35 + rand() * 0.30);
+        } else if (shapeType < 0.67) {
+          // 직각 역삼각형 (왼쪽 또는 오른쪽 꼭짓점 아래로 수직)
+          apexOffset = rand() < 0.5 ? w * 0.04 : w * 0.96;
+        } else {
+          // 둔각 역삼각형 (꼭짓점이 한쪽으로 크게 기울어짐)
+          apexOffset = rand() < 0.5 ? -w * (0.12 + rand() * 0.18) : w * (1.12 + rand() * 0.18);
+        }
+
+        platforms.push({ type: 'invTri', x: curX, y: curY, w, h, apexX: curX + apexOffset });
 
         if (rand() < 0.72 + stage * 0.04) {
           const rType = rand();
-          if (rType < 0.34) {
-            // A형: 경로를 막는 벽 (점프로 넘어야 함)
+          if (rType < 0.36) {
+            // A형: 하트 차감 없이 경로를 막는 삼각형 장애물 (경사면 충돌 상호작용)
+            const ow = 44 + rand() * 24;
+            const oh = 44 + rand() * 26;
+            const ox = curX + Math.max(6, (w - ow) * (0.2 + rand() * 0.6));
             obstacles.push({
               type: 'normal',
-              x: curX + w * 0.5 - 18,
-              y: curY - 56,
-              w: 36, h: 56,
+              x: ox,
+              y: curY - oh,
+              w: ow,
+              h: oh,
               alive: true
             });
-          } else if (rType < 0.67) {
+          } else if (rType < 0.68) {
             // B형: 빨간 벽 (Space 파장 공격으로 파괴 가능)
             obstacles.push({
               type: 'red',
@@ -952,6 +979,13 @@
             });
           }
         }
+
+        curX += w;
+      }
+
+      platforms.push({ type: 'goal', x: goalX, y: curY, w: 300, h: 40 });
+      goalPortal = { cx: goalX + 160, cy: curY - 68, r: 50, angle: 0 };
+    }
 
     const keys = { left: false, right: false };
     window.addEventListener('keydown', (e) => {
@@ -1155,18 +1189,6 @@
         for (const o of obstacles) {
           if (!o.alive) continue;
 
-          // C형 장애물 좌우 왕복 이동
-          if (o.type === 'moving') {
-            o.x += o.dir * o.speed * dt;
-            if (o.x <= o.minX) { o.x = o.minX; o.dir = 1; }
-            if (o.x >= o.maxX) { o.x = o.maxX; o.dir = -1; }
-          }
-
-          // A형·B형·C형 모두 충돌 시 데미지
-          if (rectOverlap(me.x + 3, me.y + 3, me.w - 6, me.h - 6, o.x, o.y, o.w, o.h)) {
-            damageMe();
-          }
-        }
           if (o.type === 'wave') {
             // C형: 주기적으로 커졌다 작아지는 파장형 장애물
             o.phase += o.speed * dt;
@@ -1178,26 +1200,37 @@
             if (Math.hypot(px - o.x, py - o.y) < o.r + 12) {
               damageMe();
             }
-          } else if (rectOverlap(me.x, me.y, me.w, me.h, o.x, o.y, o.w, o.h)) {
-            if (o.type === 'normal') {
-              // A형: 하트 차감 없이 경로만 막는 벽 처리
-              const prevBottom = me.y + me.h - me.vy * dt;
-              if (me.vy >= 0 && prevBottom <= o.y + 16) {
+          } else if (o.type === 'normal') {
+            // A형: 점프 이외의 방법으로는 절대 넘을 수 없는 삼각형 벽 (하트 차감 없음)
+            if (rectOverlap(me.x, me.y, me.w, me.h, o.x, o.y, o.w, o.h)) {
+              const playerCenterX = me.x + me.w / 2;
+              const triApexX = o.x + o.w / 2;
+              const halfW = o.w / 2;
+              const playerBottom = me.y + me.h;
+              const isAboveApex = (prevBottom <= o.y + 8 && me.vy >= 0);
+
+              if (isAboveApex && Math.abs(playerCenterX - triApexX) <= halfW * 0.65) {
+                // 점프로 꼭짓점 위에서 내려올 때만 착지 가능
                 me.y = o.y - me.h;
                 me.vy = 0;
                 me.jumpsLeft = 2;
-              } else if (me.x + me.w / 2 < o.x + o.w / 2) {
-                me.x = o.x - me.w;
               } else {
-                me.x = o.x + o.w;
+                // 걸어가서 닿거나 낮게 부딪히면 옆으로 완전히 차단 (밀어냄)
+                const heightFromBase = Math.max(0, Math.min(o.h, (o.y + o.h) - playerBottom));
+                const allowedHalfW = Math.max(0, halfW * (1 - heightFromBase / o.h));
+                if (playerCenterX < triApexX) {
+                  me.x = triApexX - allowedHalfW - me.w - 1;
+                } else {
+                  me.x = triApexX + allowedHalfW + 1;
+                }
               }
-            } else {
-              // B형(빨간 벽): 닿으면 데미지
-              damageMe();
             }
+          } else if (rectOverlap(me.x, me.y, me.w, me.h, o.x, o.y, o.w, o.h)) {
+            // B형(빨간 벽): 닿으면 데미지
+            damageMe();
           }
         }
-        
+
         if (goalPortal && Math.hypot((me.x + me.w / 2) - goalPortal.cx, (me.y + me.h / 2) - goalPortal.cy) < goalPortal.r) {
           sendNet({ type: 'clear', winner: myNick });
           showResult(true, myNick);
@@ -1263,12 +1296,21 @@
       ctx.save(); ctx.translate(-camera.x, -camera.y);
 
       for (const p of platforms) {
-        if (p.x + p.w < camera.x - 100 || p.x > camera.x + viewW + 100) continue;
+        if (p.x + p.w < camera.x - 150 || p.x > camera.x + viewW + 150) continue;
         ctx.fillStyle = '#000'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
         if (p.type === 'invTri') {
-          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.w, p.y); ctx.lineTo(p.x + p.w / 2, p.y + p.h); ctx.closePath();
-          ctx.fill(); ctx.stroke();
-        } else { ctx.fillRect(p.x, p.y, p.w, p.h); ctx.strokeRect(p.x, p.y, p.w, p.h); }
+          const ax = p.apexX !== undefined ? p.apexX : (p.x + p.w / 2);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + p.w, p.y);
+          ctx.lineTo(ax, p.y + p.h);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeRect(p.x, p.y, p.w, p.h);
+        }
       }
 
       if (goalPortal) {
@@ -1278,12 +1320,70 @@
       }
 
       for (const o of obstacles) {
-        if (o.type === 'red' && !o.alive) continue;
-        if (o.x + o.w < camera.x - 100 || o.x > camera.x + viewW + 100) continue;
-        ctx.fillStyle = o.type === 'red' ? '#ff174c' : '#101010';
-        ctx.strokeStyle = o.type === 'red' ? '#ff9cb3' : '#fff'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(o.x + o.w / 2, o.y); ctx.lineTo(o.x, o.y + o.h); ctx.lineTo(o.x + o.w, o.y + o.h); ctx.closePath();
-        ctx.fill(); ctx.stroke();
+        if (!o.alive) continue;
+        if (o.type === 'wave') {
+          if (o.x + o.maxR < camera.x - 100 || o.x - o.maxR > camera.x + viewW + 100) continue;
+
+          // 삼각형 기반 파장형 장애물 (C형)
+          const drawTri = (cx, cy, r) => {
+            ctx.beginPath();
+            for (let i = 0; i < 3; i++) {
+              const a = -Math.PI / 2 + i * (Math.PI * 2 / 3);
+              const tx = cx + Math.cos(a) * r;
+              const ty = cy + Math.sin(a) * r;
+              if (i === 0) ctx.moveTo(tx, ty);
+              else ctx.lineTo(tx, ty);
+            }
+            ctx.closePath();
+          };
+
+          ctx.save();
+          // 중심 삼각형 코어
+          ctx.fillStyle = '#00e5ff';
+          ctx.shadowBlur = 14;
+          ctx.shadowColor = '#00e5ff';
+          drawTri(o.x, o.y, 12);
+          ctx.fill();
+
+          // 퍼져나가는 바깥쪽 삼각형 파장
+          ctx.strokeStyle = 'rgba(0, 229, 255, 0.9)';
+          ctx.lineWidth = 3;
+          drawTri(o.x, o.y, o.r);
+          ctx.stroke();
+
+          // 안쪽 잔향 삼각형 파장
+          ctx.strokeStyle = 'rgba(0, 229, 255, 0.38)';
+          ctx.lineWidth = 2;
+          drawTri(o.x, o.y, Math.max(12, o.r * 0.62));
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          if (o.x + o.w < camera.x - 100 || o.x > camera.x + viewW + 100) continue;
+          ctx.lineWidth = 2;
+          if (o.type === 'normal') {
+            // A형: 경로를 막는 삼각형 장애물 (경사면 상호작용)
+            ctx.fillStyle = '#181818';
+            ctx.strokeStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(o.x + o.w / 2, o.y);
+            ctx.lineTo(o.x, o.y + o.h);
+            ctx.lineTo(o.x + o.w, o.y + o.h);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            // B형: 파괴 가능한 빨간 벽
+            ctx.fillStyle = '#ff174c';
+            ctx.strokeStyle = '#ff9cb3';
+            ctx.beginPath();
+            ctx.moveTo(o.x + o.w / 2, o.y);
+            ctx.lineTo(o.x, o.y + o.h);
+            ctx.lineTo(o.x + o.w, o.y + o.h);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
       }
 
       Object.values(remoteStates).forEach(rp => drawPlayerShape(rp, 0.92));

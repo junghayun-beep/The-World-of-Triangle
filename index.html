@@ -1167,7 +1167,35 @@
             damageMe();
           }
         }
+          if (o.type === 'wave') {
+            // C형: 주기적으로 커졌다 작아지는 파장형 장애물
+            o.phase += o.speed * dt;
+            const pulse = (Math.sin(o.phase) + 1) / 2;
+            o.r = o.baseR + pulse * (o.maxR - o.baseR);
 
+            const px = me.x + me.w / 2;
+            const py = me.y + me.h / 2;
+            if (Math.hypot(px - o.x, py - o.y) < o.r + 12) {
+              damageMe();
+            }
+          } else if (rectOverlap(me.x, me.y, me.w, me.h, o.x, o.y, o.w, o.h)) {
+            if (o.type === 'normal') {
+              // A형: 하트 차감 없이 경로만 막는 벽 처리
+              const prevBottom = me.y + me.h - me.vy * dt;
+              if (me.vy >= 0 && prevBottom <= o.y + 16) {
+                me.y = o.y - me.h;
+                me.vy = 0;
+                me.jumpsLeft = 2;
+              } else if (me.x + me.w / 2 < o.x + o.w / 2) {
+                me.x = o.x - me.w;
+              } else {
+                me.x = o.x + o.w;
+              }
+            } else {
+              // B형(빨간 벽): 닿으면 데미지
+              damageMe();
+            }
+          }
         if (goalPortal && Math.hypot((me.x + me.w / 2) - goalPortal.cx, (me.y + me.h / 2) - goalPortal.cy) < goalPortal.r) {
           sendNet({ type: 'clear', winner: myNick });
           showResult(true, myNick);

@@ -699,6 +699,69 @@
       }
     }
 
+    // =========================================================
+    // 1-1. FIREBASE GLOBAL RANKING (서로 다른 기기 실시간 공유)
+    // =========================================================
+    const firebaseConfig = {
+      apiKey: "여기에_API_KEY_입력",
+      authDomain: "프로젝트ID.firebaseapp.com",
+      projectId: "프로젝트ID",
+      storageBucket: "프로젝트ID.appspot.com",
+      messagingSenderId: "번호입력",
+      appId: "앱ID입력"
+    };
+
+    let globalDB = null;
+    try {
+      if (typeof firebase !== 'undefined' && firebaseConfig.apiKey !== "여기에_API_KEY_입력") {
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        globalDB = firebase.firestore();
+      }
+    } catch (e) {
+      console.warn('Firebase 초기화 실패(로컬 랭킹으로 동작):', e);
+    }
+
+    async function saveGlobalRecord(nick, stage, finalScore, isClear) {
+      if (!globalDB || !nick) return;
+      try {
+        const docRef = globalDB.collection('rankings').doc(nick);
+        const snap = await docRef.get();
+        const prevScore = snap.exists ? (snap.data().score || 0) : -1;
+        if (finalScore > prevScore) {
+          await docRef.set({
+            nick,
+            stage: Number(stage) || 1,
+            score: Number(finalScore) || 0,
+            clear: Boolean(isClear),
+            date: new Date().toLocaleDateString(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        }
+      } catch (e) {
+        console.warn('글로벌 랭킹 저장 실패:', e);
+      }
+    }
+
+    async function loadGlobalRecords(limitCount = 50) {
+      if (!globalDB) return null;
+      try {
+        const fetchPromise = globalDB.collection('rankings')
+          .orderBy('score', 'desc')
+          .limit(limitCount)
+          .get();
+
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Firebase timeout')), 3000)
+        );
+
+        const snap = await Promise.race([fetchPromise, timeoutPromise]);
+        return snap.docs.map(doc => doc.data());
+      } catch (e) {
+        console.warn('글로벌 랭킹 불러오기 실패(로컬 랭킹 사용):', e);
+        return null;
+      }
+    }
+
     function saveRecord(stage, finalScore, isClear) {
       if (!db.currentUser) return;
 
@@ -725,6 +788,8 @@
       db.records.sort((a, b) => b.score - a.score);
       db.records = db.records.slice(0, 50);
       saveDB(db);
+
+      saveGlobalRecord(db.currentUser, stage, finalScore, isClear);
     }
 
     function renderAccountUI() {

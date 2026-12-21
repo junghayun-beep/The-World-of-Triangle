@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>THE WORLD OF TRIANGLE - COMPLETE</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <style>
     :root {
       --bg: #050608;
@@ -1007,31 +1009,39 @@
       document.getElementById('onlineOverlay').classList.remove('hidden');
     }
 
-    function openLeaderboard() {
+    async function openLeaderboard() {
       hideAllOverlays();
-
-      const bestMap = new Map();
-      for (const r of db.records) {
-        const prev = bestMap.get(r.nick);
-        if (!prev || r.score > prev.score) bestMap.set(r.nick, r);
-      }
-      db.records = Array.from(bestMap.values()).sort((a, b) => b.score - a.score);
-      saveDB(db);
-
       const box = document.getElementById('rankList');
-      if (db.records.length === 0) {
+      box.innerHTML = '<div style="text-align:center; padding:20px; color:#888;">랭킹 불러오는 중...</div>';
+      document.getElementById('leaderboardOverlay').classList.remove('hidden');
+
+      // 1) 글로벌 랭킹 조회 시도
+      let list = await loadGlobalRecords(50);
+
+      // 2) 실패하거나 설정 전이면 기존 로컬 랭킹 사용
+      if (!list) {
+        const bestMap = new Map();
+        for (const r of db.records) {
+          const prev = bestMap.get(r.nick);
+          if (!prev || r.score > prev.score) bestMap.set(r.nick, r);
+        }
+        db.records = Array.from(bestMap.values()).sort((a, b) => b.score - a.score);
+        saveDB(db);
+        list = db.records;
+      }
+
+      if (!list || list.length === 0) {
         box.innerHTML = '<div style="text-align:center; padding:20px; color:#888;">아직 등록된 기록이 없습니다.</div>';
       } else {
-        box.innerHTML = db.records.map((r, i) => {
+        box.innerHTML = list.map((r, i) => {
           const cls = i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : '';
           return `
             <div class="rank-item ${cls}">
               <span>#${i + 1} ${r.nick} <small style="opacity:0.7;">(STG ${r.stage})</small></span>
-              <span>${r.score.toLocaleString()} PTS</span>
+              <span>${Number(r.score).toLocaleString()} PTS</span>
             </div>`;
         }).join('');
       }
-      document.getElementById('leaderboardOverlay').classList.remove('hidden');
     }
 
     function openAccount() {

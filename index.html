@@ -9,8 +9,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <style>
     :root {
       --bg: #050608;
@@ -688,6 +686,7 @@
 
     function importBackup() {
       try {
+        
         const b64 = document.getElementById('syncCodeBox').value.trim();
         if (!b64) return setMsg('accMsg', '백업 코드를 붙여넣어 주세요.', true);
         const json = decodeURIComponent(escape(atob(b64)));
@@ -706,22 +705,38 @@
     // =========================================================
     // 1-1. FIREBASE GLOBAL RANKING (서로 다른 기기 실시간 공유)
     // =========================================================
+    // =========================================================
+    // 1-1. FIREBASE GLOBAL RANKING + AUTH + CLOUD FIRESTORE
+    // =========================================================
     const firebaseConfig = {
-  apiKey: "AIzaSyA1AuTlBS_a9VjGycX21mhLyNdaEnmcjFQ",
-  authDomain: "the-world-of-triangle.firebaseapp.com",
-  projectId: "the-world-of-triangle",
-  storageBucket: "the-world-of-triangle.firebasestorage.app",
-  messagingSenderId: "642650437971",
-  appId: "1:642650437971:web:2e1042c30eb76e6cca49a6"
-};
-  let globalDB = null;
+      apiKey: "AIzaSyA1AuTlBS_a9VjGycX21mhLyNdaEnmcjFQ",
+      authDomain: "the-world-of-triangle.firebaseapp.com",
+      projectId: "the-world-of-triangle",
+      storageBucket: "the-world-of-triangle.firebasestorage.app",
+      messagingSenderId: "642650437971",
+      appId: "1:642650437971:web:2e1042c30eb76e6cca49a6"
+    };
+
+    let fbAuth = null;
+    let globalDB = null;
+    let authUser = null;
+
     try {
-      if (typeof firebase !== 'undefined' && firebaseConfig.apiKey !== "여기에_API_KEY_입력") {
+      if (typeof firebase !== 'undefined') {
         if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        fbAuth = firebase.auth();
         globalDB = firebase.firestore();
+
+        fbAuth.onAuthStateChanged(async (user) => {
+          authUser = user;
+          if (user) {
+            await syncUserProfileFromCloud(user);
+          }
+          updateMenuUserBadge();
+        });
       }
     } catch (e) {
-      console.warn('Firebase 초기화 실패(로컬 랭킹으로 동작):', e);
+      console.warn('Firebase 초기화 실패(로컬 모드로 동작):', e);
     }
 
     async function saveGlobalRecord(nick, stage, finalScore, isClear) {
@@ -764,118 +779,95 @@
         return null;
       }
     }
-// =========================================================
-// STAGE SCORE MULTIPLIER (공통 점수 계산 함수)
-// =========================================================
-function getStageScoreMultiplier(stage) {
-  const s = Math.max(1, Number(stage) || 1);
-  return Number((1 + (s - 1) * 0.2).toFixed(2)); // STG1=1.0, STG2=1.2, STG3=1.4 ... STG10=2.8
-}
 
-const scoredEventIds = new Set();
-function awardScore(basePoints, eventId = null) {
-  if (eventId && scoredEventIds.has(eventId)) return 0; // 중복 지급 방지
-  if (eventId) scoredEventIds.add(eventId);
-  const mult = getStageScoreMultiplier(selectedStage);
-  const gained = Math.round(Math.max(0, Number(basePoints) || 0) * mult);
-  score += gained;
-  return gained;
-}
     // =========================================================
-// FIREBASE AUTH + CLOUD FIRESTORE (계정/맵/배포/소유권)
-// =========================================================
-const firebaseConfig = {
-  apiKey: "여기에_API_KEY_입력",
-  authDomain: "프로젝트ID.firebaseapp.com",
-  projectId: "프로젝트ID",
-  storageBucket: "프로젝트ID.appspot.com",
-  messagingSenderId: "번호입력",
-  appId: "앱ID입력"
-};
-
-let fbAuth = null;
-let globalDB = null;
-let authUser = null; // Firebase Auth 고유 UID 사용자 객체
-
-try {
-  if (typeof firebase !== 'undefined' && firebaseConfig.apiKey !== "여기에_API_KEY_입력") {
-    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-    fbAuth = firebase.auth();
-    globalDB = firebase.firestore();
-
-    fbAuth.onAuthStateChanged(async (user) => {
-      authUser = user;
-      if (user) {
-        await syncUserProfileFromCloud(user);
-      }
-      updateMenuUserBadge();
-    });
-  }
-} catch (e) {
-  console.warn('Firebase 초기화 실패(로컬 모드 동작):', e);
-}
-
-function setCloudStatus(text, isErr = false) {
-  const el = document.getElementById('cloudStatus');
-  if (!el) return;
-  el.textContent = text;
-  el.style.color = isErr ? '#ff174c' : '#28bfff';
-}
-
-async function syncUserProfileFromCloud(user) {
-  if (!globalDB || !user) return;
-  setCloudStatus('클라우드 계정 불러오는 중...');
-  try {
-    const ref = globalDB.collection('users').doc(user.uid);
-    const snap = await ref.get();
-    if (snap.exists) {
-      const data = snap.data();
-      db.currentUser = data.displayName || user.displayName || user.email?.split('@')[0] || 'Player';
-      db.unlockedStage = Math.max(db.unlockedStage || 1, data.highestStage || 1);
-      saveDB(db);
-    } else {
-      const displayName = db.currentUser || user.displayName || user.email?.split('@')[0] || 'Player';
-      await ref.set({
-        uid: user.uid,
-        displayName,
-        totalScore: 0,
-        bestScore: 0,
-        highestStage: db.unlockedStage || 1,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      db.currentUser = displayName;
-      saveDB(db);
+    // STAGE SCORE MULTIPLIER (공통 점수 계산 함수)
+    // =========================================================
+    function getStageScoreMultiplier(stage) {
+      const s = Math.max(1, Number(stage) || 1);
+      return Number((1 + (s - 1) * 0.2).toFixed(2));
     }
-    setCloudStatus('클라우드 동기화 완료');
-  } catch (e) {
-    setCloudStatus('클라우드 불러오기 실패', true);
-    console.warn(e);
-  }
-}
 
-async function saveUserProgressToCloud(stage, finalScore) {
-  if (!globalDB || !authUser) return;
-  setCloudStatus('저장 중...');
-  try {
-    const ref = globalDB.collection('users').doc(authUser.uid);
-    const snap = await ref.get();
-    const prev = snap.exists ? snap.data() : {};
-    await ref.set({
-      uid: authUser.uid,
-      displayName: db.currentUser || prev.displayName || 'Player',
-      totalScore: (prev.totalScore || 0) + finalScore,
-      bestScore: Math.max(prev.bestScore || 0, finalScore),
-      highestStage: Math.max(prev.highestStage || 1, stage, db.unlockedStage || 1),
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
-    setCloudStatus('저장 완료');
-  } catch (e) {
-    setCloudStatus('저장 실패 (네트워크 확인)', true);
-    console.warn(e);
-  }
-}
+    const scoredEventIds = new Set();
+    function awardScore(basePoints, eventId = null) {
+      if (eventId && scoredEventIds.has(eventId)) return 0;
+      if (eventId) scoredEventIds.add(eventId);
+      const mult = getStageScoreMultiplier(selectedStage);
+      const gained = Math.round(Math.max(0, Number(basePoints) || 0) * mult);
+      score += gained;
+      return gained;
+    }
 
+    function setCloudStatus(text, isErr = false) {
+      const el = document.getElementById('cloudStatus');
+      if (!el) return;
+      el.textContent = text;
+      el.style.color = isErr ? '#ff174c' : '#28bfff';
+    }
+
+    async function syncUserProfileFromCloud(user) {
+      if (!globalDB || !user) return;
+      setCloudStatus('클라우드 계정 불러오는 중...');
+      try {
+        const ref = globalDB.collection('users').doc(user.uid);
+        const snap = await ref.get();
+        if (snap.exists) {
+          const data = snap.data();
+          db.currentUser = data.displayName || user.displayName || user.email?.split('@')[0] || 'Player';
+          db.unlockedStage = Math.max(db.unlockedStage || 1, data.highestStage || 1);
+          saveDB(db);
+        } else {
+          const displayName = db.currentUser || user.displayName || user.email?.split('@')[0] || 'Player';
+          await ref.set({
+            uid: user.uid,
+            displayName,
+            totalScore: 0,
+            bestScore: 0,
+            highestStage: db.unlockedStage || 1,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          db.currentUser = displayName;
+          saveDB(db);
+        }
+        setCloudStatus('클라우드 동기화 완료');
+      } catch (e) {
+        setCloudStatus('클라우드 불러오기 실패', true);
+        console.warn(e);
+      }
+    }
+
+    async function saveUserProgressToCloud(stage, finalScore) {
+      if (!globalDB || !authUser) return;
+      setCloudStatus('저장 중...');
+      try {
+        const ref = globalDB.collection('users').doc(authUser.uid);
+        const snap = await ref.get();
+        const prev = snap.exists ? snap.data() : {};
+        await ref.set({
+          uid: authUser.uid,
+          displayName: db.currentUser || prev.displayName || 'Player',
+          totalScore: (prev.totalScore || 0) + finalScore,
+          bestScore: Math.max(prev.bestScore || 0, finalScore),
+          highestStage: Math.max(prev.highestStage || 1, stage, db.unlockedStage || 1),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        setCloudStatus('저장 완료');
+      } catch (e) {
+        setCloudStatus('저장 실패 (네트워크 확인)', true);
+        console.warn(e);
+      }
+    }
+```[cite: 7]
+
+---
+
+### 3. `awardScore` 실제 연결 (2곳)
+`index.html`에서 **`Ctrl + F`**로 아래 두 곳을 찾아 바꿔주세요.
+
+1. **`score = 0; remoteStates = {};`** → 아래로 교체
+   ```javascript
+   score = 0; scoredEventIds.clear(); remoteStates = {};
 // =========================================================
 // MAP EDITOR STATE & CLOUD CRUD (소유권 creatorId 검증)
 // =========================================================

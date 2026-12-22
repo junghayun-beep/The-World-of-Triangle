@@ -858,16 +858,7 @@
         console.warn(e);
       }
     }
-```[cite: 7]
 
----
-
-### 3. `awardScore` 실제 연결 (2곳)
-`index.html`에서 **`Ctrl + F`**로 아래 두 곳을 찾아 바꿔주세요.
-
-1. **`score = 0; remoteStates = {};`** → 아래로 교체
-   ```javascript
-   score = 0; scoredEventIds.clear(); remoteStates = {};
 // =========================================================
 // MAP EDITOR STATE & CLOUD CRUD (소유권 creatorId 검증)
 // =========================================================
@@ -1840,7 +1831,7 @@ async function checkSharedMapUrl() {
         jumpsLeft: 2, facing: 1, hearts: 5, invuln: 0, alive: true,
         wave: null, cooldown: 0, safeX: 60, safeY: 420, jumpAnim: 0, scaleX: 1, scaleY: 1, crouchFxTimer: 0
       };
-      score = 0; remoteStates = {};
+      score = 0; scoredEventIds.clear(); remoteStates = {};
       keys.left = false;
       keys.right = false;
       keys.crouch = false;
@@ -2155,7 +2146,7 @@ async function checkSharedMapUrl() {
               ];
           obstacles.forEach((o, idx) => {
             if (o.type === 'red' && o.alive && polysOverlap(atkPoly, getTriObstaclePoly(o))) {
-              o.alive = false; score += 200;
+              o.alive = false; awardScore(200, `obs_${idx}`);
               spawnParticles(o.x + o.w / 2, o.y + o.h / 2, 14, '#ff174c');
               sendNet({ type: 'destroyObs', idx });
             }
